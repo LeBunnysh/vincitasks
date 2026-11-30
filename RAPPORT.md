@@ -1,6 +1,6 @@
 # Rapport de TP – CI/CD M1
 
-Nom(s) : Lucas Abraham, Lucas Coulombel, Mathis Boulout
+Nom(s) : Lucas Abraham
 Dépôt : https://github.com/LeBunnysh/vincitasks
 
 ## Jour 1 – Contrôle des changements et premier pipeline
