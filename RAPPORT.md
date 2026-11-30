@@ -75,13 +75,36 @@ Le check CI est vert, mais la fusion reste bloquée tant que la PR n'a pas reçu
 - Une boucle de retour courte encourage à pousser souvent, par petits incréments, ce qui limite la taille et le risque de chaque changement.
 - Si le pipeline devenait lent (plusieurs minutes), les développeurs seraient tentés de le contourner ou d'empiler les changements avant de le lancer. Garder un pipeline rapide (cache, parallélisation) est donc un enjeu à part entière.
 
-### Durée du pipeline avant / après cache
+### Industrialisation du pipeline (étapes 10 et 13)
 
-| `pip install` | Durée |
-|---|---|
-| Sans cache | 5 s |
-| Avec cache, 1er passage | *(étape 11)* |
-| Avec cache, 2e passage | *(étape 11)* |
+Le workflow est découpé en deux jobs (PR « ci: industrialisation du pipeline ») :
+
+- **`Lint (ruff)`** : analyse statique, rapide, exécutée en premier.
+- **`Tests (Python 3.11)`** et **`Tests (Python 3.12)`** : matrice sur deux versions de Python, avec `needs: lint`. Les tests ne démarrent que si le lint passe, ce qui évite de consommer des minutes de CI sur du code qui ne respecte pas les règles de base.
+- `fail-fast: false` : si une version échoue, l'autre va quand même au bout, ce qui permet de savoir exactement quelle version pose problème.
+- **Artefact JUnit** : `actions/upload-artifact@v4` avec `if: always()`. Le rapport est donc archivé même quand les tests échouent, c'est-à-dire précisément quand on en a besoin. Le nom de l'artefact inclut la version Python pour éviter un conflit entre les deux jobs de la matrice.
+- **Permissions minimales** : `contents: read` au niveau du workflow.
+- **`concurrency`** (`group: ci-${{ github.ref }}`, `cancel-in-progress: true`) : un nouveau push sur la même branche annule l'exécution en cours, devenue obsolète. On économise ainsi des minutes de runner et on obtient plus vite le résultat du dernier commit.
+- **Badge CI** ajouté en haut du `README.md`.
+
+### Durée du pipeline avant / après cache (étape 11)
+
+Cache activé via `actions/setup-python@v5` (`cache: pip`, clé basée sur le hash de `requirements-dev.txt`). Les durées ont été relevées dans l'onglet Actions (granularité : la seconde).
+
+| Étape `pip install` | Lint (ruff) | Tests 3.11 | Tests 3.12 |
+|---|---|---|---|
+| **Sans cache** (workflow 2 jobs, avant l'étape 11) | 9 s | 4 s | 4 s |
+| **Avec cache, 1er passage** (cache vide : *miss*, puis sauvegarde) | 4 s | 5 s | 3 s |
+| **Avec cache, 2e passage** (cache trouvé : *hit*) | 4 s | **2 s** | **2 s** |
+
+Pour référence, le premier pipeline à job unique (étape 8) mettait 5 s sur `pip install`.
+
+**Analyse :**
+- Au 1er passage, le cache n'existe pas encore : `pip install` télécharge tout, comme sans cache, et l'étape « Post Run setup-python » enregistre le cache à la fin du job. Ce passage ne peut donc pas être plus rapide.
+- Au 2e passage, le cache est restauré : `pip install` passe de 4 s à **2 s** pour les jobs de test (environ −50 %). Les paquets ne sont plus téléchargés depuis PyPI, seulement installés.
+- Le gain se retrouve en partie dans l'étape `setup-python`, qui prend 1 à 3 s pour restaurer le cache. La durée totale des jobs (9 à 12 s) varie donc peu. Avec seulement 7 dépendances légères (environ 13 Mo, dont 11 Mo pour ruff), il y a peu à gagner, et la variabilité des runners (±2 s) est du même ordre que le gain.
+- Sur un vrai projet avec des centaines de dépendances (par exemple numpy, pandas ou des SDK cloud), le téléchargement domine et le cache fait gagner des minutes par exécution. Le cache sert aussi de protection quand PyPI est lent ou indisponible.
+- La clé de cache est liée au hash de `requirements-dev.txt` : dès qu'une dépendance change, le cache est invalidé et reconstruit. On ne risque donc pas d'installer des versions périmées.
 
 ### Difficultés rencontrées
 
