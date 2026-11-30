@@ -87,6 +87,8 @@ Le workflow est découpé en deux jobs (PR « ci: industrialisation du pipeline 
 - **`concurrency`** (`group: ci-${{ github.ref }}`, `cancel-in-progress: true`) : un nouveau push sur la même branche annule l'exécution en cours, devenue obsolète. On économise ainsi des minutes de runner et on obtient plus vite le résultat du dernier commit.
 - **Badge CI** ajouté en haut du `README.md`.
 
+![Graphe lint puis matrice de tests, 2 artefacts](captures/etape10-graphe-jobs.png)
+
 ### Durée du pipeline avant / après cache (étape 11)
 
 Cache activé via `actions/setup-python@v5` (`cache: pip`, clé basée sur le hash de `requirements-dev.txt`). Les durées ont été relevées dans l'onglet Actions (granularité : la seconde).
@@ -105,6 +107,21 @@ Pour référence, le premier pipeline à job unique (étape 8) mettait 5 s sur `
 - Le gain se retrouve en partie dans l'étape `setup-python`, qui prend 1 à 3 s pour restaurer le cache. La durée totale des jobs (9 à 12 s) varie donc peu. Avec seulement 7 dépendances légères (environ 13 Mo, dont 11 Mo pour ruff), il y a peu à gagner, et la variabilité des runners (±2 s) est du même ordre que le gain.
 - Sur un vrai projet avec des centaines de dépendances (par exemple numpy, pandas ou des SDK cloud), le téléchargement domine et le cache fait gagner des minutes par exécution. Le cache sert aussi de protection quand PyPI est lent ou indisponible.
 - La clé de cache est liée au hash de `requirements-dev.txt` : dès qu'une dépendance change, le cache est invalidé et reconstruit. On ne risque donc pas d'installer des versions périmées.
+
+![Cache hit et restauration du cache pip](captures/etape11-cache.png)
+
+### Checks obligatoires (étape 12)
+
+Dans le ruleset `protection-main` :
+
+- **Require status checks to pass** avec les 3 checks `Lint (ruff)`, `Tests (Python 3.11)` et `Tests (Python 3.12)` : une PR ne peut plus être fusionnée si le lint ou un test échoue, sur l'une ou l'autre des versions de Python. La CI devient un **contrôle bloquant**, et non plus un simple indicateur qu'on peut ignorer.
+- **Require branches to be up to date before merging** : la branche doit intégrer le dernier état de `main` et avoir été testée sur cet état. Deux PR vertes séparément ne peuvent donc pas casser `main` une fois combinées.
+
+![Checks obligatoires dans le ruleset](captures/etape12-ruleset-checks.png)
+
+Preuve du blocage : avec un test cassé sur la PR, les checks sont rouges et le bouton de fusion est grisé.
+
+![Merge bloqué par les checks en échec](captures/etape12-merge-bloque.png)
 
 ### Difficultés rencontrées
 
