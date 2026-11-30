@@ -119,7 +119,7 @@ Dans le ruleset `protection-main` :
 
 ![Checks obligatoires dans le ruleset](captures/etape12-ruleset-checks.png)
 
-Preuve du blocage : avec un test cassé sur la PR, les checks sont rouges et le bouton de fusion est grisé.
+Preuve du blocage : un test cassé volontairement sur la PR #6 fait échouer `Tests (Python 3.11)` et `Tests (Python 3.12)`. Les trois checks portent le badge **Required**, et le bouton *Merge pull request* est grisé. Même avec l'approbation du code owner, la PR ne pourrait pas être fusionnée tant que les tests sont rouges. Le test a ensuite été rétabli par `git revert`.
 
 ![Merge bloqué par les checks en échec](captures/etape12-merge-bloque.png)
 
