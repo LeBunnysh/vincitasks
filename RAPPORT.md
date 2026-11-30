@@ -39,9 +39,29 @@ Un commit poussé directement sur `main` est rejeté par GitHub (`GH013: Reposit
 
 ![PR priorite](captures/etape5-pr-priorite.png)
 
+### Premier pipeline CI (étapes 7 et 8)
+
+Workflow `.github/workflows/ci.yml` déclenché sur chaque push vers `main` et sur chaque PR vers `main`, avec des permissions minimales (`contents: read`). Étapes : checkout, Python 3.12, installation des dépendances, `ruff check .`, `pytest` (rapport JUnit).
+
+Mesures de la première exécution (PR #5) :
+
+| Mesure | Durée |
+|---|---|
+| Durée totale du job `test` | 11 s |
+| Étape `pip install -r requirements-dev.txt` (sans cache) | 5 s |
+
+![Check CI vert sur la PR #5](captures/etape8-pr-check.png)
+![Durées du job et de pip install](captures/etape8-durees.png)
+
+Le check CI est vert, mais la fusion reste bloquée tant que la PR n'a pas reçu l'approbation requise : les deux contrôles (revue humaine et pipeline) sont complémentaires.
+
 ### Durée du pipeline avant / après cache
 
-*(à compléter aux étapes 8 et 11)*
+| `pip install` | Durée |
+|---|---|
+| Sans cache | 5 s |
+| Avec cache, 1er passage | *(étape 11)* |
+| Avec cache, 2e passage | *(étape 11)* |
 
 ### Difficultés rencontrées
 
