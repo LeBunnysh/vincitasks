@@ -1,6 +1,6 @@
 # Rapport de TP – CI/CD M1
 
-Nom(s) :
+Nom(s) : Lucas Abraham, Lucas Coulombel, Mathis Boulout
 Dépôt : https://github.com/LeBunnysh/vincitasks
 
 ## Jour 1 – Contrôle des changements et premier pipeline
@@ -37,6 +37,7 @@ Un commit poussé directement sur `main` est rejeté par GitHub (`GH013: Reposit
   - 3 tests ajoutés (priorité par défaut, priorité valide, priorité invalide refusée en 400) ;
   - revue demandée au binôme en tant que code owner, approbation puis fusion.
 
+![PR priorite : modèle de PR rempli](captures/etape5-pr-modele.png)
 ![PR priorite](captures/etape5-pr-priorite.png)
 
 ### Premier pipeline CI (étapes 7 et 8)
