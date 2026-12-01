@@ -131,6 +131,158 @@ Preuve du blocage : un test cassé volontairement sur la PR #6 fait échouer `Te
 
 ## Jour 2 – Build, versionnement et déploiement continu
 
+### Dockerfile (étapes 1 et 2)
+
+Le `Dockerfile` est **multi-stage** :
+
+- l'étape `build` installe les dépendances dans `/install` ;
+- l'image finale, basée sur `python:3.12-slim`, ne reçoit que ce dossier, le code `app/` et `wsgi.py`.
+
+| Exigence | Mise en œuvre |
+|---|---|
+| Cache des couches | `requirements.txt` est copié et installé **avant** le code : modifier le code ne relance pas `pip install`. `ARG`/`ENV APP_VERSION` est placé en fin de fichier pour ne pas invalider les couches précédentes à chaque version. |
+| Utilisateur non root | `useradd --uid 10001`, puis `USER 10001` |
+| Serveur | `gunicorn -b 0.0.0.0:8000 wsgi:app` |
+| Version | `ARG APP_VERSION`, recopié dans `ENV APP_VERSION` et renvoyé par `/health` |
+| Base SQLite | `VINCITASKS_DB=/tmp/vincitasks.db`, seul emplacement accessible en écriture pour l'utilisateur non root |
+| Healthcheck | `HEALTHCHECK` en Python (`urllib`), car l'image slim ne contient pas `curl` |
+
+Le `.dockerignore` exclut `.git`, `.venv`, `tests`, `*.db`, ainsi que les caches et les captures. Le contexte de build envoyé à Docker ne pèse ainsi que quelques centaines d'octets.
+
+Test local : `/health` renvoie `{"status":"ok","version":"0.0.1-local"}`, `docker exec vt id` affiche `uid=10001(app)` et `docker ps` indique `(healthy)`.
+
+![Test local de l'image](captures/j2-etape2-test-local.png)
+
+**Comparaison des tailles :**
+
+| Image de base | Taille sur disque | Taille du contenu |
+|---|---|---|
+| `python:3.12` (complète) | **1,62 Go** | 405 Mo |
+| `python:3.12-slim` | **222 Mo** | 47,6 Mo |
+
+L'image slim est environ **7 fois plus petite**. L'image complète embarque des compilateurs, des en-têtes et des outils système inutiles à l'exécution. Une image plus petite se télécharge plus vite, ce qui accélère le déploiement et le retour arrière, et elle réduit la surface d'attaque : moins de paquets, donc moins de CVE potentielles.
+
+![Comparaison des tailles](captures/j2-etape2-tailles.png)
+
+### Publication sur GHCR (étapes 3 et 4)
+
+Le job `image` de `cd.yml` se déclenche sur un push dans `main` et sur les tags `v*.*.*`. Il enchaîne :
+
+1. `setup-buildx-action` ;
+2. la connexion à `ghcr.io` avec `GITHUB_TOKEN` ;
+3. le calcul des tags avec `metadata-action` (`type=sha` et `type=semver,pattern={{version}}`) ;
+4. le build et le push avec `build-push-action`, en passant `APP_VERSION` en `build-args`.
+
+Le cache de build utilise `cache-from/cache-to: type=gha,mode=max`. Les résumés de build montrent **50 % des étapes servies depuis le cache**, pour un build de 5 à 7 s.
+
+Sur un push dans `main`, la version vaut `sha-xxxxxxx`. Sur le tag `v1.0.0`, elle vaut `1.0.0`.
+
+![Tags 1.0.0 et sha dans GHCR](captures/j2-etape4-ghcr-tags.png)
+
+**Digest de l'image 1.0.0 :**
+
+```
+ghcr.io/lebunnysh/vincitasks@sha256:36fb05f99d9e4ed71a9aca96a6668d9061d37bd1930985359763ac49e39d4091
+```
+
+![Digest de l'image 1.0.0](captures/j2-etape4-digest.png)
+
+**Tag ou digest :** un tag (`1.0.0`, `sha-e577f4f`) est une étiquette lisible mais **mobile** : on peut la repousser vers une autre image, et la même référence peut donc désigner deux contenus différents dans le temps. Le digest `sha256:` est l'empreinte cryptographique du contenu de l'image : il est **immuable** et garantit qu'on déploie exactement les octets testés. C'est pour cette raison que les déploiements se font par digest.
+
+### Permissions minimales
+
+Le workflow déclare `permissions: {}` au niveau global. Chaque job demande uniquement ce dont il a besoin :
+
+| Job | Permissions |
+|---|---|
+| `image` | `contents: read`, `packages: write` |
+| `deploy-recette`, `deploy-production`, `rollback` | `contents: read` (checkout des scripts), `packages: read` |
+| `release` | `contents: write` |
+
+Aucun secret n'est écrit en clair : seul `secrets.GITHUB_TOKEN` est utilisé, et il est éphémère. Les sorties de jobs (image, version) passent par des variables `env:` plutôt que par une interpolation `${{ }}` directement dans `run:`, ce qui évite l'injection de commandes.
+
+### Environnements recette et production (étapes 5 à 7)
+
+| Environnement | Protection | Branches et tags autorisés |
+|---|---|---|
+| `recette` | aucune | `main`, `v*` |
+| `production` | **Required reviewers** | `main`, `v*` |
+
+La règle de tag `v*` est indispensable : sans elle, un déploiement déclenché par un tag de version serait refusé par l'environnement.
+
+![Environnements recette et production](captures/j2-etape5-environnements.png)
+
+Chaîne de déploiement : `image` → `deploy-recette` → `deploy-production`. Chaque déploiement :
+
+- utilise la **référence immuable** `ghcr.io/lebunnysh/vincitasks@sha256:…` exposée en sortie du job `image` ;
+- lance `scripts/smoke-test.sh`, qui vérifie que `/health` répond avec **la version attendue**, et pas seulement que l'application répond.
+
+![Attente d'approbation de la production](captures/j2-etape7-attente-approbation.png)
+
+![Résumé du déploiement en production](captures/j2-etape7-resume.png)
+
+Déploiement constaté : image `ghcr.io/lebunnysh/vincitasks@sha256:6f023bd4e902c75ab6d89d855bd43d0845e3a23dea2f5f9a0a1c13685a14257b`, version `sha-f55b94b`, commit `f55b94b`, auteur `LeBunnysh`.
+
+### Release v1.1.0 (étape 8)
+
+Le job `release` ne s'exécute que sur les tags (`if: startsWith(github.ref, 'refs/tags/v')`), après la production. Il crée la release GitHub avec des notes générées automatiquement (`gh release create --generate-notes --verify-tag`). Sur le run du tag `v1.1.0`, les quatre jobs sont passés : image, recette, production (après approbation) et release.
+
+![Pipeline v1.1.0](captures/j2-etape8-pipeline.png)
+
+![Release v1.1.0](captures/j2-etape8-release.png)
+
+**Pourquoi un incrément mineur (1.0.0 → 1.1.0) :** la version apporte une **nouvelle fonctionnalité** (le champ priorité des tâches), et elle est **rétrocompatible** : le champ a une valeur par défaut, et les clients comme les données existants continuent de fonctionner sans modification. Selon semver :
+
+- une rupture de compatibilité aurait imposé un incrément majeur (2.0.0) ;
+- une simple correction de bug, un patch (1.0.1).
+
+*Remarque :* dans ce TP, la PR « priorité » avait déjà été fusionnée au Jour 1, avant le tag v1.0.0. Le code est donc techniquement présent dans les deux versions, mais la numérotation suit le scénario de l'énoncé.
+
+### Retour arrière (étapes 9 et 10)
+
+`rollback.yml` fonctionne ainsi :
+
+- il est déclenché par `workflow_dispatch` avec une entrée obligatoire `version` ;
+- il s'exécute dans l'environnement `production`, et passe donc lui aussi par l'approbation ;
+- il tire `ghcr.io/lebunnysh/vincitasks:<version>` et échoue explicitement (`::error::`) si l'image n'existe pas ;
+- il redéploie puis lance le test de fumée avec la version demandée.
+
+**Exercice d'incident :** la 1.1.0 est déclarée défectueuse, il faut revenir à la 1.0.0.
+
+| Moment | Heure |
+|---|---|
+| Décision de retour arrière (T0) | 11:42:03 |
+| Lancement de *Rollback production* | 11:43:07 |
+| Approbation, puis démarrage du job | 11:43:23 |
+| Image 1.0.0 tirée, conteneur relancé | 11:43:31 |
+| **Test de fumée réussi (T1)** | **11:43:33** |
+
+**Temps de restauration mesuré : 1 min 30 s.**
+
+![Rollback vers 1.0.0](captures/j2-etape10-rollback.png)
+
+**Analyse :** sur 90 s, seules **10 s** correspondent à l'exécution technique (pull, redémarrage, test de fumée). Le reste est humain :
+
+- 64 s pour ouvrir l'interface et lancer le workflow ;
+- 16 s d'attente d'approbation.
+
+**Deux idées pour réduire ce temps :**
+
+1. **Réduire la part humaine.** Une procédure d'incident documentée avec le lien direct vers le workflow, ou un rollback lancé en une commande (`gh workflow run rollback.yml -f version=1.0.0`). Une notification immédiate des reviewers (Slack, mobile) et plusieurs approbateurs d'astreinte. On peut aussi prévoir un rollback **automatique** si le test de fumée post-déploiement échoue.
+2. **Supprimer le pull et le redémarrage.** Garder la version précédente encore en marche (déploiement **blue/green**) et simplement rebasculer le trafic, ou s'appuyer sur un orchestrateur (`kubectl rollout undo`) qui conserve les révisions précédentes.
+
+En situation réelle, le temps de détection de l'incident s'ajouterait à ce chiffre : le MTTR complet dépend aussi de la supervision.
+
+### Difficultés rencontrées
+
+- **Commit fait sur `main` en local** au lieu de `feat/conteneurisation`. La branche poussée était vide, donc aucune PR n'était possible. Le commit a été déplacé sur la bonne branche, et `main` a été réaligné sur `origin/main`.
+- **Pull de l'image impossible sur Mac Apple Silicon** (`no matching manifest for linux/arm64/v8`). L'image n'est construite que pour `linux/amd64`, la plateforme du runner. Solution : `docker pull --platform linux/amd64` ou `docker buildx imagetools inspect` pour lire le digest. Une amélioration possible est de construire une image multi-architecture (`platforms: linux/amd64,linux/arm64`).
+- **Premier déploiement en production passé sans approbation.** La règle *Required reviewers* n'avait pas été enregistrée sur l'environnement. Après correction, un *Re-run* a bien bloqué la production en *Waiting*. La protection dépend donc entièrement de la configuration de l'environnement, et il faut la vérifier.
+
+  ![Production déployée sans approbation avant correction](captures/j2-etape7-prod-sans-approbation.png)
+- **Review des code owners obligatoire.** Les PR touchant le `Dockerfile` et les scripts nécessitaient l'approbation d'un autre code owner, puisque l'auteur ne peut pas approuver sa propre PR.
+- Les logs GitHub Actions affichent des durées et pas des heures. Les heures exactes s'obtiennent avec *Show timestamps* (en UTC) ou avec l'API GitHub.
+
 ## Jour 3 – Sécurité dans le pipeline (secrets, SAST, SCA)
 
 ## Jour 4 – DAST, non-régression, performance du pipeline
