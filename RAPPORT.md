@@ -485,7 +485,9 @@ Sur la PR, le merge est bloqué tant que ces checks échouent :
 
 Bandit et Semgrep trouvent les **mêmes trois failles** dans le code Python. Semgrep analyse en plus les fichiers de configuration, comme `dependabot.yml`. Les résultats Semgrep sont consultables dans **Security › Code scanning**.
 
-<!-- CAPTURE : Security > Code scanning -> captures/j3-etape8-code-scanning.png -->
+![Alertes Semgrep dans Security › Code scanning (PR #26)](captures/j3-etape8-code-scanning.png)
+
+Les 6 alertes sont rattachées à `refs/pull/26/merge`. La vue par défaut, filtrée sur `branch:main`, reste vide tant que le workflow n'a pas tourné sur `main`.
 
 **Dépendances (SCA)**
 
