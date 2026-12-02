@@ -459,11 +459,15 @@ Choix de mise en œuvre :
 
 Les checks `Secrets (gitleaks)`, `SAST (Bandit)`, `SCA (pip-audit + Trivy)` et `Image (Trivy + SBOM)` ont été ajoutés aux status checks requis du ruleset `protection-main`, à côté de Lint et Tests. `SAST (Semgrep)` n'y figure pas : il est informatif d'après l'énoncé.
 
-<!-- CAPTURE : ruleset avec les checks requis -> captures/j3-etape8-checks-requis.png -->
+![Status checks requis du ruleset protection-main](captures/j3-etape8-checks-requis.png)
 
 Sur le code actuel, le workflow **échoue** comme attendu : 3 jobs bloquants sur 4 sont rouges. Seul gitleaks passe, puisque les secrets ont été traités en partie A.
 
-<!-- CAPTURE : run Security en échec -> captures/j3-etape8-run-echec.png -->
+![Run Security en échec : Bandit, SCA et Image rouges](captures/j3-etape8-run-echec.png)
+
+Sur la PR, le merge est bloqué tant que ces checks échouent :
+
+![Checks en échec sur la PR #26](captures/j3-etape8-pr-checks-echec.png)
 
 #### Problèmes détectés
 
