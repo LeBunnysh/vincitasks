@@ -1,0 +1,17 @@
+# Exceptions Trivy – PSSI VinciTasks, règle R8
+# Chaque dérogation : identifiant, justification, validation RSSI, expiration (30 jours max).
+# Le suffixe "exp:AAAA-MM-JJ" fait expirer l'exception automatiquement :
+# passé cette date, Trivy signale de nouveau la vulnérabilité et le job redevient rouge.
+#
+# Au 2026-12-02, aucune vulnérabilité haute ou critique sans correctif applicable
+# n'est présente (pip-audit, Trivy fs et Trivy image sont au vert).
+# L'entrée ci-dessous est FICTIVE : elle démontre le format attendu.
+#
+# Identifiant   : CVE-2099-0001 (fictif)
+# Composant     : libexemple1 (paquet Debian de l'image de base python:3.12-slim)
+# Justification : correctif non publié par Debian ; la bibliothèque n'est pas utilisée
+#                 par l'application (aucun appel depuis Python/gunicorn), le conteneur
+#                 tourne sans root (UID 10001). Suivi : vérification hebdomadaire (cron du lundi).
+# Validé par    : RSSI VinciTasks (fictif), le 2026-12-02
+# Expiration    : 2027-01-01 (30 jours)
+CVE-2099-0001 exp:2027-01-01

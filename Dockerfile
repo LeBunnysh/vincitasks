@@ -9,6 +9,11 @@ FROM python:3.12-slim
 ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \
     VINCITASKS_DB=/tmp/vincitasks.db
+# Correctifs de sécurité Debian publiés après la construction de l'image de base
+# (ex. CVE-2026-124851 sur libzstd1, détectée par Trivy)
+RUN apt-get update \
+    && apt-get upgrade -y --no-install-recommends \
+    && rm -rf /var/lib/apt/lists/*
 RUN useradd --uid 10001 --no-create-home --shell /usr/sbin/nologin app
 COPY --from=build /install /usr/local
 WORKDIR /app
