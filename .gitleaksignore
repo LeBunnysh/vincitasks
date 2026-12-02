@@ -1,0 +1,5 @@
+# Secrets révoqués : leurs empreintes restent dans l'historique Git (commit 8113ea0),
+# mais ils ne donnent plus accès à rien. Chaque entrée indique la date de révocation.
+
+# STORAGE_SECRET_ACCESS_KEY (clé de stockage) – révoquée le 2026-12-02, remplacée par un secret d'environnement
+8113ea09eb524a3367bfe2e1f754a52ab2d904d7:app/config.py:generic-api-key:10
