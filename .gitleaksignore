@@ -3,3 +3,7 @@
 
 # STORAGE_SECRET_ACCESS_KEY (clé de stockage) – révoquée le 2026-12-02, remplacée par un secret d'environnement
 8113ea09eb524a3367bfe2e1f754a52ab2d904d7:app/config.py:generic-api-key:10
+
+# STORAGE_ACCESS_KEY_ID (identifiant de la clé de stockage) – révoqué le 2026-12-02 avec la clé secrète
+# (détecté par gitleaks 8.24.3, la version utilisée par gitleaks-action, avec la règle aws-access-token)
+8113ea09eb524a3367bfe2e1f754a52ab2d904d7:app/config.py:aws-access-token:9
