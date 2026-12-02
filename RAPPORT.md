@@ -407,13 +407,13 @@ Les 4 workflows (`ci.yml`, `cd.yml`, `rollback.yml`, `security.yml`) ont été d
 
 ![PR ouvertes par Dependabot](captures/j3-etape6-dependabot.png)
 
-Quelques minutes après le merge, Dependabot a ouvert **10 PR**. Chaque PR passe la CI (4 checks sur 4, dont gitleaks) et attend une revue, comme n'importe quelle contribution.
+Quelques minutes après le merge, Dependabot a ouvert **11 PR**. Chaque PR passe la CI (4 checks sur 4, dont gitleaks) et attend une revue, comme n'importe quelle contribution.
 
 | Écosystème | PR | Observation |
 |---|---|---|
 | `github-actions` | `gitleaks-action` 2.3.9 → 3.0.0, `checkout` 4.4.0 → 7.0.1, `setup-python` 5.6.0 → 7.1.0, `metadata-action` 5.10.0 → 6.2.0, `setup-buildx-action` 3.12.0 → 4.4.1 | Ce sont toutes des **montées de version majeure**. Dependabot met à jour le SHA épinglé **et** le commentaire de version. Il faut lire le changelog de chaque action (changements de paramètres, passage à Node 24) avant de fusionner. |
 | `pip` | `requests` 2.31.0 → 2.34.2, `jinja2` 3.1.4 → 3.1.6, `pyyaml` 6.0.2 → 6.0.4, `pytest` 8.3.3 → 9.2.0, `ruff` 0.7.4 → 0.17.6 | Les versions de `requests` et `jinja2` utilisées sont **anciennes**. Elles seront confrontées aux bases de vulnérabilités avec `pip-audit` (règle R3). `pytest` et `ruff` sont des outils de développement : leur montée peut casser la CI (nouvelles règles de lint), ce que les checks détecteront. |
-| `docker` | aucune PR pour l'instant | L'image de base suit le tag `python:3.12-slim`, qui reçoit déjà les correctifs de la branche 3.12. |
+| `docker` | `python` 3.12-slim → 3.15-slim | C'est un **changement de version de l'interpréteur**, pas un simple correctif : le tag `3.12-slim` reçoit déjà les correctifs de la branche 3.12. Or la CI ne teste que Python 3.11 et 3.12 : des checks verts ne prouvent donc pas que l'application fonctionne en 3.15. Avant de fusionner, il faut ajouter 3.15 à la matrice de tests (et vérifier la compatibilité des dépendances). |
 
 Dependabot ouvre au maximum **5 PR à la fois par écosystème** (`open-pull-requests-limit` par défaut). Les mises à jour suivantes arriveront quand celles-ci seront fusionnées ou fermées.
 
