@@ -429,4 +429,97 @@ Les PR Dependabot ne sont pas fusionnées à ce stade, conformément à l'énonc
 | R7 – moindre privilège, secrets en coffre | `permissions: {}` et droits par job, secrets d'environnement GitHub |
 | R3, R4, R6, R9 | À traiter dans les parties suivantes (SCA, SAST bloquant, SBOM, DAST) |
 
+### Partie B – Pipeline de sécurité
+
+#### Workflow `security.yml` complété (étape 7)
+
+Le workflow se déclenche sur `push` vers `main`, sur `pull_request` vers `main`, chaque lundi à 6 h (`cron: "0 6 * * 1"`) et à la demande (`workflow_dispatch`). Les cinq jobs sont **indépendants** (aucun `needs:`), donc ils s'exécutent en parallèle.
+
+| Job | Outil | Ce qu'il fait | Bloquant ? | Règle PSSI |
+|---|---|---|---|---|
+| `secrets` – Secrets (gitleaks) | gitleaks | Recherche de secrets dans le code et l'historique (partie A) | Oui | R1 |
+| `sast` – SAST (Semgrep) | Semgrep (conteneur `semgrep/semgrep`) | `semgrep scan --config p/python --config p/owasp-top-ten --sarif`, puis envoi du SARIF dans **Security › Code scanning** avec `upload-sarif` | Non (rapport) | R4 |
+| `bandit` – SAST (Bandit) | Bandit | `bandit -r app wsgi.py --severity-level medium` : échec dès une alerte moyenne | Oui | R4 |
+| `sca` – SCA (pip-audit + Trivy) | pip-audit, Trivy `fs` | Vulnérabilités connues des dépendances. Trivy : `HIGH,CRITICAL`, `ignore-unfixed: true`, `exit-code: "1"` | Oui | R3 |
+| `image` – Image (Trivy + SBOM) | Trivy, upload-artifact | Build de l'image, scan avec les mêmes seuils, SBOM **CycloneDX** archivé **90 jours** | Oui | R5, R6, R10 |
+
+Choix de mise en œuvre :
+
+- **Moindre privilège (R7)** : `permissions: {}` au niveau du workflow. Seul `sast` reçoit `security-events: write`, indispensable pour publier le SARIF. Tous les autres jobs n'ont que `contents: read`.
+- **Épinglage par SHA** des nouvelles actions, comme en partie A : `github/codeql-action/upload-sarif` v3.39.5 et `aquasecurity/trivy-action` v0.36.0. Dependabot les tiendra à jour.
+- **Conditions `if: success() || failure()`** sur les étapes qui suivent un scan bloquant :
+  - Trivy `fs` s'exécute même si pip-audit a échoué, pour avoir les deux rapports ;
+  - le SBOM est produit et archivé même si le scan de l'image échoue (R6) ;
+  - le SARIF Semgrep est envoyé dans tous les cas.
+
+  Le job reste rouge, mais aucune preuve n'est perdue.
+- **Le job `image` reconstruit l'image** à partir du code du commit analysé. Il n'utilise pas l'image publiée, pour que l'analyse ait lieu **avant** la publication (R5).
+
+#### Contrôles obligatoires (étape 8)
+
+Les checks `Secrets (gitleaks)`, `SAST (Bandit)`, `SCA (pip-audit + Trivy)` et `Image (Trivy + SBOM)` ont été ajoutés aux status checks requis du ruleset `protection-main`, à côté de Lint et Tests. `SAST (Semgrep)` n'y figure pas : il est informatif d'après l'énoncé.
+
+<!-- CAPTURE : ruleset avec les checks requis -> captures/j3-etape8-checks-requis.png -->
+
+Sur le code actuel, le workflow **échoue** comme attendu : 3 jobs bloquants sur 4 sont rouges. Seul gitleaks passe, puisque les secrets ont été traités en partie A.
+
+<!-- CAPTURE : run Security en échec -> captures/j3-etape8-run-echec.png -->
+
+#### Problèmes détectés
+
+**Code applicatif (SAST)**
+
+| Outil | Règle | Fichier | Sévérité | Description |
+|---|---|---|---|---|
+| Bandit | B608 `hardcoded_sql_expressions` (CWE-89) | `app/routes.py:70` | Moyenne | Requête SQL construite par concaténation du paramètre `q` : **injection SQL** |
+| Semgrep | `tainted-sql-string` | `app/routes.py:70` | ERROR | Même problème, avec suivi de la donnée depuis la requête HTTP |
+| Bandit | B506 `yaml_load` (CWE-20) | `app/routes.py:78` | Moyenne | `yaml.load(..., Loader=yaml.Loader)` sur le corps de la requête : **instanciation d'objets arbitraires**, voire exécution de code |
+| Semgrep | `avoid-pyyaml-load` | `app/routes.py:78` | ERROR | Même problème |
+| Bandit | B104 `hardcoded_bind_all_interfaces` (CWE-605) | `wsgi.py:6` | Moyenne | `app.run(host="0.0.0.0", debug=True)` : écoute sur toutes les interfaces, avec le débogueur Werkzeug actif |
+| Semgrep | `avoid_app_run_with_bad_host` | `wsgi.py:6` | WARNING | Même problème |
+| Semgrep | `dependabot-missing-cooldown` | `.github/dependabot.yml:3, 8, 13` | MEDIUM | Aucun délai de carence : une version malveillante publiée à l'instant serait proposée tout de suite (risque chaîne d'approvisionnement) |
+
+Bandit et Semgrep trouvent les **mêmes trois failles** dans le code Python. Semgrep analyse en plus les fichiers de configuration, comme `dependabot.yml`. Les résultats Semgrep sont consultables dans **Security › Code scanning**.
+
+<!-- CAPTURE : Security > Code scanning -> captures/j3-etape8-code-scanning.png -->
+
+**Dépendances (SCA)**
+
+| Outil | Paquet (version) | Vulnérabilités | Corrigé dans | Sévérité (Trivy) |
+|---|---|---|---|---|
+| pip-audit | `flask` 3.0.3 | PYSEC-2026-2151 | 3.1.3 | Faible |
+| pip-audit | `werkzeug` 3.0.3 | PYSEC-2026-2044, -2045, -2046, -2320, -3417, -4312 | 3.0.6 à 3.1.9 | Moyenne |
+| pip-audit | `jinja2` 3.1.4 | PYSEC-2026-1471, -1472, -1475 | 3.1.5 / 3.1.6 | Moyenne |
+| pip-audit | `requests` 2.31.0 | PYSEC-2026-1872, -1873, -2275 | 2.32.0 à 2.33.0 | Moyenne |
+| pip-audit (local uniquement) | `urllib3` 2.6.3 | PYSEC-2026-141, -142, -4175, -4176, -4177 | 2.7.0 / 2.8.0 | – |
+
+Le job `sca` échoue **à cause de pip-audit**, qui bloque sur toute vulnérabilité connue, **quelle que soit sa sévérité**. Trivy `fs` trouve les mêmes paquets (1 faible et 12 moyennes), mais **aucune haute ni critique**. Avec le seuil `HIGH,CRITICAL`, il passe donc.
+
+Les deux outils n'appliquent pas la même politique. Celle de Trivy correspond à la règle **R3**, qui porte sur les sévérités hautes et critiques. Celle de pip-audit est plus stricte. Elle reste justifiée ici, car toutes ces vulnérabilités ont un correctif disponible.
+
+`urllib3` n'est pas épinglé dans `requirements.txt`. En local (venv Python 3.9), la version résolue était 2.6.3, vulnérable. La CI et l'image résolvent une version plus récente (2.8.0 dans l'image) : c'est la conséquence d'une dépendance transitive non verrouillée.
+
+**Image de conteneur**
+
+| Outil | Composant | CVE | Sévérité | Version installée | Corrigée dans |
+|---|---|---|---|---|---|
+| Trivy (image) | `libzstd1` (paquet Debian 13.8 de `python:3.12-slim`) | CVE-2026-124851 | **HAUTE** | 1.5.7+dfsg-1 | 1.5.7+dfsg-1+deb13u1 |
+
+La vulnérabilité vient de **l'image de base**, pas du code. Un correctif existe, donc `ignore-unfixed` ne l'écarte pas. Elle se corrige en reconstruisant l'image sur une version récente de `python:3.12-slim`, ou en ajoutant un `apt-get upgrade` dans le Dockerfile.
+
+Constat supplémentaire : le scan de l'image **déjà publiée** `ghcr.io/lebunnysh/vincitasks:1.1.0` remonte aussi un **secret CRITICAL** (règle Trivy `aws-access-key-id`, `/app/app/config.py:9`). Cette image a été construite avant l'externalisation des secrets (partie A). Corriger le code ne suffit donc pas : **les images déjà publiées contiennent toujours les secrets**. Il faut les retirer du registre, ou au moins les considérer comme compromises, ce qui confirme l'importance de la révocation (R1). C'est aussi pour cela que le job `image` analyse l'image **avant** de la publier.
+
+#### Correspondance avec la PSSI après la partie B
+
+| Règle | Contrôle automatique | État actuel du code |
+|---|---|---|
+| R1 | gitleaks (bloquant) | Conforme. Les images publiées avant la partie A contiennent encore les secrets révoqués. |
+| R3 | pip-audit et Trivy `fs`/`image` (bloquants) | **Non conforme** : 1 CVE haute dans l'image (libzstd1), dépendances Python vulnérables |
+| R4 | Bandit (bloquant, sévérité moyenne et plus) et Semgrep (rapport) | **Non conforme** : injection SQL, désérialisation YAML, bind 0.0.0.0 |
+| R5 | Scan Trivy de l'image avant publication | Image slim, non root. CVE de l'image de base à corriger. |
+| R6 | SBOM CycloneDX archivé 90 jours | Conforme : artefact `sbom-cyclonedx` |
+| R10 | Rétention de 90 jours de l'artefact SBOM | Partiel : la rétention des journaux du dépôt est à vérifier dans Settings › Actions |
+
+Tant que ces problèmes ne sont pas corrigés, **aucune PR ne peut être fusionnée dans `main`**. Le pipeline applique la PSSI et en produit la preuve.
+
 ## Jour 4 – DAST, non-régression, performance du pipeline
