@@ -1,16 +1,25 @@
 version: 2
 updates:
+  # cooldown : on attend quelques jours avant de proposer une nouvelle version,
+  # pour ne pas adopter une release compromise dès sa publication (Semgrep
+  # dependabot-missing-cooldown). Les mises à jour de sécurité ne sont pas retardées.
   - package-ecosystem: pip
     directory: /
     schedule:
       interval: weekly
+    cooldown:
+      default-days: 7
 
   - package-ecosystem: github-actions
     directory: /
     schedule:
       interval: weekly
+    cooldown:
+      default-days: 7
 
   - package-ecosystem: docker
     directory: /
     schedule:
       interval: weekly
+    cooldown:
+      default-days: 7
