@@ -637,3 +637,5 @@ Le suffixe `exp:` fait expirer l'exception **automatiquement**. Après le 2027-0
 **Bilan.** Sept règles sont couvertes par un contrôle automatisé (R1, R3, R4, R5, R6, R7, R10). Deux reposent en partie sur la procédure (R2 pour l'auto-approbation, R8 pour la validation par le RSSI). Une n'est **pas couverte** (R9, DAST). Les principales limites tiennent au décalage entre ce qui est **analysé** (le code et une image reconstruite au moment de la PR) et ce qui est **réellement déployé** (un digest publié par `cd.yml`). Lier le scan, le SBOM et la signature au digest publié rendrait la chaîne de preuve complète.
 
 ## Jour 4 – DAST, non-régression, performance du pipeline
+
+> **Note pour le correcteur :** le TP du Jour 4 a été réalisé en binôme sur le dépôt de Lucas C. Merci de consulter ce dépôt pour le Jour 4 : https://github.com/lucascoulombel95100-hue/Codeowners
